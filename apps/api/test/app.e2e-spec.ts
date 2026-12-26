@@ -616,6 +616,113 @@ describe('Foundations (e2e)', () => {
     });
   });
 
+  describe('content types', () => {
+    const base = '/workspaces/northstar-studio/content-types';
+
+    // Maya owns the workspace; Tom joins with the given role.
+    const workspaceWith = async (role: string) => {
+      const maya = await signUp('Maya Okafor', 'maya@northstar.studio');
+      await maya.post('/workspaces').send({ name: 'Northstar Studio' }).expect(201);
+      const invitation = await maya
+        .post('/workspaces/northstar-studio/invitations')
+        .send({ email: 'tom@northstar.studio', role })
+        .expect(201);
+      const tom = await signUp('Tom Becker', 'tom@northstar.studio');
+      await tom.post(`/invitations/${invitation.body.acceptUrl.split('/invite/')[1]}/accept`).expect(200);
+      return { maya, tom };
+    };
+
+    const addEntry = async (contentTypeId: string) => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { email: 'maya@northstar.studio' } });
+      const workspace = await prisma.workspace.findUniqueOrThrow({ where: { slug: 'northstar-studio' } });
+      await prisma.entry.create({
+        data: { workspaceId: workspace.id, contentTypeId, createdById: user.id, updatedById: user.id },
+      });
+    };
+
+    it('creates from either starting point, with an API ID from the name', async () => {
+      const { maya } = await workspaceWith('VIEWER');
+      const post = await maya.post(base).send({ name: 'Blog post', start: 'starter' }).expect(201);
+      expect(post.body).toMatchObject({ name: 'Blog post', apiId: 'blogPost', fieldCount: 3, entryCount: 0 });
+      expect(post.body.schema.fields.map((f: { apiId: string }) => f.apiId)).toEqual(['title', 'slug', 'body']);
+
+      const author = await maya
+        .post(base)
+        .send({ name: 'Author', apiId: 'person', description: 'Who wrote it', start: 'empty' })
+        .expect(201);
+      expect(author.body).toMatchObject({ apiId: 'person', fieldCount: 0, builtIn: false });
+
+      const list = await maya.get(base).expect(200);
+      expect(list.body.map((t: { name: string }) => t.name)).toEqual(['Author', 'Blog post']);
+      expect(list.body[0]).not.toHaveProperty('schema');
+      await maya.get(`${base}/${post.body.id}`).expect(200);
+    });
+
+    it('refuses a bad or taken API ID and a missing start', async () => {
+      const { maya } = await workspaceWith('VIEWER');
+      await maya.post(base).send({ name: 'Article', start: 'starter' }).expect(201);
+      await maya.post(base).send({ name: 'Article', start: 'empty' }).expect(409);
+      await maya.post(base).send({ name: 'Other', apiId: 'Not-valid', start: 'empty' }).expect(400);
+      await maya.post(base).send({ name: '!!!', start: 'empty' }).expect(400);
+      await maya.post(base).send({ name: 'Other', start: 'blank' }).expect(400);
+      await maya.post(base).send({ name: '   ', start: 'empty' }).expect(400);
+    });
+
+    it('renames without touching the API ID, which is fixed once there are entries', async () => {
+      const { maya } = await workspaceWith('VIEWER');
+      const { body } = await maya.post(base).send({ name: 'Article', start: 'starter' }).expect(201);
+      await maya.post(base).send({ name: 'Story', start: 'empty' }).expect(201);
+
+      const renamed = await maya.patch(`${base}/${body.id}`).send({ name: 'News article' }).expect(200);
+      expect(renamed.body).toMatchObject({ name: 'News article', apiId: 'article' });
+      await maya.patch(`${base}/${body.id}`).send({ apiId: 'story' }).expect(409);
+      await maya.patch(`${base}/${body.id}`).send({ apiId: 'newsArticle' }).expect(200);
+
+      await addEntry(body.id);
+      await maya.patch(`${base}/${body.id}`).send({ apiId: 'news' }).expect(409);
+      // Sending the current API ID is not a change.
+      await maya.patch(`${base}/${body.id}`).send({ name: 'News', apiId: 'newsArticle' }).expect(200);
+    });
+
+    it('deletes only types with no entries that are not built in', async () => {
+      const { maya } = await workspaceWith('VIEWER');
+      const used = await maya.post(base).send({ name: 'Article', start: 'starter' }).expect(201);
+      const unused = await maya.post(base).send({ name: 'Story', start: 'empty' }).expect(201);
+      const builtIn = await maya.post(base).send({ name: 'Page', start: 'starter' }).expect(201);
+      await prisma.contentType.update({ where: { id: builtIn.body.id }, data: { builtIn: true } });
+      await addEntry(used.body.id);
+
+      await maya.delete(`${base}/${used.body.id}`).expect(409);
+      await maya.delete(`${base}/${builtIn.body.id}`).expect(409);
+      await maya.delete(`${base}/${unused.body.id}`).expect(204);
+      await maya.get(`${base}/${unused.body.id}`).expect(404);
+    });
+
+    it('lets Authors view, Admins manage, and hides the workspace from strangers', async () => {
+      const { maya, tom } = await workspaceWith('AUTHOR');
+      const { body } = await maya.post(base).send({ name: 'Article', start: 'starter' }).expect(201);
+
+      await tom.get(base).expect(200);
+      await tom.get(`${base}/${body.id}`).expect(200);
+      await tom.post(base).send({ name: 'Story', start: 'empty' }).expect(403);
+      await tom.patch(`${base}/${body.id}`).send({ name: 'Renamed' }).expect(403);
+      await tom.delete(`${base}/${body.id}`).expect(403);
+
+      const stranger = await signUp('Sam Whitfield', 'sam@elsewhere.co');
+      await stranger.get(base).expect(404);
+      await stranger.get(`${base}/${body.id}`).expect(404);
+
+      // A type from another workspace is not found here.
+      await stranger.post('/workspaces').send({ name: 'Elsewhere' }).expect(201);
+      await stranger.get(`/workspaces/elsewhere/content-types/${body.id}`).expect(404);
+    });
+
+    it('stops Viewers from seeing the models', async () => {
+      const { tom } = await workspaceWith('VIEWER');
+      await tom.get(base).expect(403);
+    });
+  });
+
   // Rules the database enforces on its own, so no service can get them wrong.
   describe('content model tables', () => {
     const seed = async () => {

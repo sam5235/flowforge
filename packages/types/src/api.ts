@@ -1,3 +1,4 @@
+import type { ContentTypeSchema } from './content-schema.js';
 import type { Role } from './roles.js';
 
 export interface UserDto {
@@ -53,6 +54,29 @@ export interface PasswordResetPreviewDto {
   email: string;
   expired: boolean;
 }
+
+// A content type as the Content models list shows it.
+export interface ContentTypeSummaryDto {
+  id: string;
+  name: string;
+  apiId: string;
+  description: string;
+  // Created with the workspace: fields can be added, but it can't be deleted.
+  builtIn: boolean;
+  fieldCount: number;
+  // The API ID is fixed while this is above zero.
+  entryCount: number;
+  updatedAt: string;
+}
+
+export interface ContentTypeDto extends ContentTypeSummaryDto {
+  schema: ContentTypeSchema;
+  createdAt: string;
+}
+
+// Where a new content type's fields start: "title, slug, body" or none.
+export const CONTENT_TYPE_STARTS = ['starter', 'empty'] as const;
+export type ContentTypeStart = (typeof CONTENT_TYPE_STARTS)[number];
 
 export interface ApiError {
   statusCode: number;

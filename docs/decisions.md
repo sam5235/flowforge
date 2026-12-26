@@ -306,6 +306,24 @@ the end of the relevant section.
   table, like `EntryReference`. Built-in content types exist as a flag, but
   nothing creates them yet.
 
+### A content type's API ID changes only when asked, and is never renumbered
+
+- **What:** the Content types API
+  ([content-types](../apps/api/src/content-types)) generates the API ID
+  from the name with `toApiId()` on create, unless one is sent. After that,
+  renaming leaves it alone; it changes only when a request sends a new one,
+  and only while the type has no entries. A clash is refused with a 409
+  instead of becoming `article2`, as workspace slugs do. Routes address a
+  type by its `id`, which never changes. The format check is `isApiId()`
+  in packages/types, shared with field API IDs.
+- **Why:** the API ID is what developers write in code and delivery API
+  calls. Changing it silently when someone fixes a typo in the name, or
+  numbering it, would hand them an identifier they did not choose.
+- **Cost:** an admin who renames "Article" to "Story" keeps the API ID
+  `article` unless they change it too, so the screen must show both. A
+  built-in type is only a flag for now: nothing creates one yet, but the
+  API refuses to delete it.
+
 ## Interface
 
 ### Colours are CSS variables first

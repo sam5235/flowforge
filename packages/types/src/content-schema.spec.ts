@@ -5,6 +5,8 @@ import {
   type ContentTypeSchema,
   emptySchema,
   type FieldDefinition,
+  isApiId,
+  SCHEMA_LIMITS,
   starterSchema,
   toApiId,
   validateContentTypeSchema,
@@ -279,5 +281,18 @@ describe('toApiId', () => {
     expect(toApiId('  Café menu — 2026 ')).toBe('cafeMenu2026');
     expect(toApiId('3D models')).toBe('dModels');
     expect(toApiId('!!!')).toBe('');
+  });
+});
+
+describe('isApiId', () => {
+  it('accepts camelCase starting with a letter, up to the limit', () => {
+    expect(isApiId('blogPost')).toBe(true);
+    expect(isApiId('a'.repeat(SCHEMA_LIMITS.apiId))).toBe(true);
+  });
+
+  it('refuses anything else', () => {
+    for (const value of ['', 'BlogPost', '2posts', 'blog-post', 'blog_post', 'a'.repeat(SCHEMA_LIMITS.apiId + 1)]) {
+      expect(isApiId(value)).toBe(false);
+    }
   });
 });

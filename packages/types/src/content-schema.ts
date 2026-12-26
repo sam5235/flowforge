@@ -224,6 +224,11 @@ export const RESERVED_API_IDS = [
 ] as const;
 
 const API_ID = /^[a-z][a-zA-Z0-9]*$/;
+
+// Whether a string can be used as an API ID, for a field or a content type.
+export function isApiId(value: string): boolean {
+  return API_ID.test(value) && value.length <= SCHEMA_LIMITS.apiId;
+}
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -340,7 +345,7 @@ export function validateContentTypeSchema(input: unknown): SchemaIssue[] {
 
     const apiId = field.apiId;
     if (typeof apiId === 'string') {
-      if (!API_ID.test(apiId) || apiId.length > SCHEMA_LIMITS.apiId) {
+      if (!isApiId(apiId)) {
         add(
           [...at, 'apiId'],
           `Use letters and digits, starting with a lowercase letter, up to ${SCHEMA_LIMITS.apiId} characters.`,
